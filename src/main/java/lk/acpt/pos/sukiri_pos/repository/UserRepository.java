@@ -14,4 +14,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsername(String username);
 
     long countByRoleAndActiveTrue(Role role);
+
+    java.util.List<User> findAllByOrderByUsernameAsc();
 }
