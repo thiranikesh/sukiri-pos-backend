@@ -13,14 +13,20 @@ import org.springframework.transaction.annotation.Transactional;
 import lk.acpt.pos.sukiri_pos.config.AppProperties;
 import lk.acpt.pos.sukiri_pos.entity.Category;
 import lk.acpt.pos.sukiri_pos.entity.DiningTable;
+import lk.acpt.pos.sukiri_pos.entity.Ingredient;
 import lk.acpt.pos.sukiri_pos.entity.Item;
 import lk.acpt.pos.sukiri_pos.entity.Setting;
+import lk.acpt.pos.sukiri_pos.entity.StockMovement;
 import lk.acpt.pos.sukiri_pos.entity.User;
+import lk.acpt.pos.sukiri_pos.entity.enums.MovementType;
 import lk.acpt.pos.sukiri_pos.entity.enums.Role;
+import lk.acpt.pos.sukiri_pos.entity.enums.Unit;
 import lk.acpt.pos.sukiri_pos.repository.CategoryRepository;
 import lk.acpt.pos.sukiri_pos.repository.DiningTableRepository;
+import lk.acpt.pos.sukiri_pos.repository.IngredientRepository;
 import lk.acpt.pos.sukiri_pos.repository.ItemRepository;
 import lk.acpt.pos.sukiri_pos.repository.SettingRepository;
+import lk.acpt.pos.sukiri_pos.repository.StockMovementRepository;
 import lk.acpt.pos.sukiri_pos.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +49,8 @@ public class DataSeeder implements CommandLineRunner {
     private final CategoryRepository categoryRepository;
     private final ItemRepository itemRepository;
     private final DiningTableRepository tableRepository;
+    private final IngredientRepository ingredientRepository;
+    private final StockMovementRepository movementRepository;
     private final PasswordEncoder passwordEncoder;
     private final AppProperties appProperties;
 
@@ -55,6 +63,7 @@ public class DataSeeder implements CommandLineRunner {
         if (sample) {
             seedMenu();
             seedTables();
+            seedIngredients();
         }
     }
 
@@ -146,6 +155,53 @@ public class DataSeeder implements CommandLineRunner {
             itemRepository.save(item);
         }
         log.info("Seeded {} categories and {} sample menu items", names.size(), items.length);
+    }
+
+    private void seedIngredients() {
+        if (ingredientRepository.count() > 0) {
+            return;
+        }
+        User admin = userRepository.findByUsername("admin").orElse(null);
+        if (admin == null) {
+            return;
+        }
+        // name, unit, current qty, reorder level, unit cost, supplier (spec §10). Chicken is LOW
+        // as in acceptance scenario 8, Cheese is LOW and Limes are OUT so the report has data.
+        Object[][] rows = {
+                { "Godamba roti", Unit.PCS, "120", "50", "35.00", "Galle Roti Centre" },
+                { "Chicken", Unit.KG, "2", "5", "1450.00", "Crysbro Galle" },
+                { "Eggs", Unit.PCS, "150", "60", "52.00", "Local farm" },
+                { "Basmati rice", Unit.KG, "25", "10", "780.00", "Lanka Wholesale" },
+                { "Cheese", Unit.KG, "1.5", "2", "3200.00", "Lanka Wholesale" },
+                { "Vegetable oil", Unit.L, "12", "5", "980.00", "Lanka Wholesale" },
+                { "Leeks", Unit.KG, "4", "3", "420.00", "Galle Market" },
+                { "Carrots", Unit.KG, "6", "3", "380.00", "Galle Market" },
+                { "Limes", Unit.PCS, "0", "40", "15.00", "Galle Market" },
+                { "Sugar", Unit.KG, "15", "5", "290.00", "Lanka Wholesale" },
+        };
+        for (Object[] row : rows) {
+            Ingredient ingredient = new Ingredient();
+            ingredient.setName((String) row[0]);
+            ingredient.setUnit((Unit) row[1]);
+            BigDecimal qty = new BigDecimal((String) row[2]).setScale(3);
+            ingredient.setCurrentQuantity(qty);
+            ingredient.setReorderLevel(new BigDecimal((String) row[3]).setScale(3));
+            ingredient.setUnitCost(new BigDecimal((String) row[4]));
+            ingredient.setSupplier((String) row[5]);
+            ingredient.setActive(true);
+            ingredientRepository.save(ingredient);
+            if (qty.signum() > 0) {
+                StockMovement opening = new StockMovement();
+                opening.setIngredient(ingredient);
+                opening.setType(MovementType.ADJUSTMENT);
+                opening.setQuantityChange(qty);
+                opening.setQuantityAfter(qty);
+                opening.setNote("Opening stock");
+                opening.setCreatedBy(admin);
+                movementRepository.save(opening);
+            }
+        }
+        log.info("Seeded {} sample ingredients", rows.length);
     }
 
     private void seedTables() {
