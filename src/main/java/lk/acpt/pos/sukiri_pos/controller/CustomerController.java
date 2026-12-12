@@ -17,7 +17,9 @@ import lk.acpt.pos.sukiri_pos.dto.common.PageResponse;
 import lk.acpt.pos.sukiri_pos.dto.customer.CustomerDetailResponse;
 import lk.acpt.pos.sukiri_pos.dto.customer.CustomerRequest;
 import lk.acpt.pos.sukiri_pos.dto.customer.CustomerResponse;
+import lk.acpt.pos.sukiri_pos.dto.order.OrderSummaryResponse;
 import lk.acpt.pos.sukiri_pos.service.CustomerService;
+import lk.acpt.pos.sukiri_pos.service.OrderService;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -26,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 public class CustomerController {
 
     private final CustomerService customerService;
+    private final OrderService orderService;
 
     @GetMapping
     public PageResponse<CustomerResponse> search(@RequestParam(required = false) String search,
@@ -36,6 +39,13 @@ public class CustomerController {
     @GetMapping("/{id}")
     public CustomerDetailResponse get(@PathVariable Long id) {
         return customerService.get(id);
+    }
+
+    @GetMapping("/{id}/orders")
+    public PageResponse<OrderSummaryResponse> orders(@PathVariable Long id,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "10") int size) {
+        customerService.get(id); // 404 if the customer does not exist
+        return orderService.search(null, null, null, null, null, id, null, page, size);
     }
 
     @PostMapping
