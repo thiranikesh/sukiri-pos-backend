@@ -11,9 +11,12 @@ import lk.acpt.pos.sukiri_pos.dto.customer.CustomerDetailResponse;
 import lk.acpt.pos.sukiri_pos.dto.customer.CustomerRequest;
 import lk.acpt.pos.sukiri_pos.dto.customer.CustomerResponse;
 import lk.acpt.pos.sukiri_pos.entity.Customer;
+import lk.acpt.pos.sukiri_pos.entity.enums.OrderStatus;
+import lk.acpt.pos.sukiri_pos.exception.BusinessRuleException;
 import lk.acpt.pos.sukiri_pos.exception.ConflictException;
 import lk.acpt.pos.sukiri_pos.exception.ResourceNotFoundException;
 import lk.acpt.pos.sukiri_pos.repository.CustomerRepository;
+import lk.acpt.pos.sukiri_pos.repository.OrderRepository;
 import lk.acpt.pos.sukiri_pos.service.CustomerService;
 import lk.acpt.pos.sukiri_pos.util.MoneyUtil;
 import lk.acpt.pos.sukiri_pos.util.TextUtil;
@@ -24,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 public class CustomerServiceImpl implements CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final OrderRepository orderRepository;
     private final ModelMapper modelMapper;
 
     @Override
@@ -37,8 +41,8 @@ public class CustomerServiceImpl implements CustomerService {
     @Transactional(readOnly = true)
     public CustomerDetailResponse get(Long id) {
         CustomerDetailResponse res = modelMapper.map(find(id), CustomerDetailResponse.class);
-        res.setOrderCount(0);
-        res.setTotalSpent(MoneyUtil.ZERO);
+        res.setOrderCount(orderRepository.countByCustomerIdAndStatus(id, OrderStatus.PAID));
+        res.setTotalSpent(MoneyUtil.scale(orderRepository.sumGrandTotalByCustomerAndStatus(id, OrderStatus.PAID)));
         return res;
     }
 
@@ -69,7 +73,11 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     @Transactional
     public void delete(Long id) {
-        customerRepository.delete(find(id));
+        Customer customer = find(id);
+        if (orderRepository.existsByCustomerId(id)) {
+            throw new BusinessRuleException("This customer has orders and cannot be deleted");
+        }
+        customerRepository.delete(customer);
     }
 
     private Customer find(Long id) {

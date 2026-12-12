@@ -1,6 +1,9 @@
 package lk.acpt.pos.sukiri_pos.service.impl;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
@@ -9,9 +12,13 @@ import org.springframework.transaction.annotation.Transactional;
 import lk.acpt.pos.sukiri_pos.dto.table.DiningTableRequest;
 import lk.acpt.pos.sukiri_pos.dto.table.DiningTableResponse;
 import lk.acpt.pos.sukiri_pos.entity.DiningTable;
+import lk.acpt.pos.sukiri_pos.entity.Order;
+import lk.acpt.pos.sukiri_pos.entity.enums.OrderStatus;
+import lk.acpt.pos.sukiri_pos.exception.BusinessRuleException;
 import lk.acpt.pos.sukiri_pos.exception.ConflictException;
 import lk.acpt.pos.sukiri_pos.exception.ResourceNotFoundException;
 import lk.acpt.pos.sukiri_pos.repository.DiningTableRepository;
+import lk.acpt.pos.sukiri_pos.repository.OrderRepository;
 import lk.acpt.pos.sukiri_pos.service.DiningTableService;
 import lombok.RequiredArgsConstructor;
 
@@ -20,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 public class DiningTableServiceImpl implements DiningTableService {
 
     private final DiningTableRepository tableRepository;
+    private final OrderRepository orderRepository;
     private final ModelMapper modelMapper;
 
     @Override
@@ -27,7 +35,19 @@ public class DiningTableServiceImpl implements DiningTableService {
     public List<DiningTableResponse> list(boolean includeInactive) {
         List<DiningTable> tables = includeInactive ? tableRepository.findAllByOrderByNameAsc()
                 : tableRepository.findByActiveTrueOrderByNameAsc();
-        return tables.stream().map(this::toResponse).toList();
+        Map<Long, Order> openByTable = orderRepository.findWithTableByStatus(OrderStatus.OPEN).stream()
+                .collect(Collectors.toMap(o -> o.getTable().getId(), Function.identity(), (a, b) -> a));
+        return tables.stream().map(t -> {
+            DiningTableResponse res = toResponse(t);
+            Order open = openByTable.get(t.getId());
+            if (open != null) {
+                res.setOccupied(true);
+                res.setOpenOrderId(open.getId());
+                res.setOpenOrderBillNo(open.getBillNo());
+                res.setOpenOrderTotal(open.getGrandTotal());
+            }
+            return res;
+        }).toList();
     }
 
     @Override
@@ -52,8 +72,12 @@ public class DiningTableServiceImpl implements DiningTableService {
         if (tableRepository.existsByNameIgnoreCaseAndIdNot(name, id)) {
             throw new ConflictException("Table '" + name + "' already exists");
         }
+        boolean active = request.getActive() == null || request.getActive();
+        if (!active && table.isActive() && orderRepository.existsByTableIdAndStatus(id, OrderStatus.OPEN)) {
+            throw new BusinessRuleException("Table " + table.getName() + " has an open order and cannot be deactivated");
+        }
         table.setName(name);
-        table.setActive(request.getActive() == null || request.getActive());
+        table.setActive(active);
         return toResponse(table);
     }
 
